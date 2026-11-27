@@ -1,0 +1,404 @@
+#!/usr/bin/env python3
+"""
+go2_command.py - keyboard command menu for the Unitree Go2 robot dog over Wi-Fi,
+with a safety MODE that limits which actions can be sent.
+
+Modes
+  freeze     : NO body motion. Only light, obstacle-avoidance and buzzer.
+  stationary : moves IN PLACE (no walking/jumping): shake hands, sit, stretch...
+               plus everything in freeze.
+  move       : ALL actions, including jumping, dancing and walking modes.
+               Each move-class action asks for an extra 'yes'.
+  In every mode, key 0 = Damping (L2+B), the soft emergency stop.
+
+How it works
+  - Approve the mode by typing 'yes'.
+  - Type an action KEY (first column of ACTIONS), e.g. 4 = Shake Hands, l = light on,
+    or a sequence of keys separated by spaces, e.g. "1 4 2 1 6"
+    (each action waits its duration_s before the next one starts).
+  - 'm' = change mode (needs 'yes' again), 't KEY' = time one action, 'q' = quit.
+  - Actions are sent as virtual controller presses on rt/wirelesscontroller
+    (same as pressing the buttons on the remote), or via the light API.
+  - Ctrl+C / quit: neutral frames (no buttons) are sent, then disconnect.
+  - Everything sent is logged with timestamps in LOG_DIR.
+
+Safety: clear area, nobody near the dog, physical remote in hand
+(L2+B = soft stop on the remote too). Unitree app closed.
+
+Requires: pip install -r requirements.txt   (macOS: brew install portaudio first)
+Run:      python3 go2_command.py
+
+Author: Emma L. D. Lieker, 2026-11-27, Version 1.0.0
+"""
+
+# =============================================================================
+# MASTER VALUES  (edit only this block; everything below derives from it)
+# =============================================================================
+CONN_METHOD    = "LocalSTA"              # "LocalSTA" (home Wi-Fi) or "LocalAP"
+ROBOT_IP       = None                    # None = auto-discover on the network; or "192.168.x.y"
+SERIAL_NUMBER  = None                    # optional: your dog's serial number, if several robots are on the network
+DISCOVERY_S    = 3
+DEFAULT_MODE   = "stationary"            # "freeze" | "stationary" | "move"
+CONFIRM_MOVE   = True                    # extra 'yes' before each move-class action
+SEQUENCE_EXTRA_S = 0.0                   # added to every duration_s in a sequence (+ = safer, - = snappier)
+CONFIRM_SEQUENCE = True                  # 'yes' before running a sequence of 2+ actions
+MAX_SEQUENCE   = 20                      # longest allowed sequence
+
+PRESS_S        = 0.5                     # normal press duration
+LONG_PRESS_S   = 3.5                     # for "long press" actions
+TAP_S          = 0.15                    # duration of each tap in multi-tap actions
+TAP_GAP_S      = 0.25                    # pause between taps
+SEND_HZ        = 20                      # frames per second (real remote ~20 Hz)
+NEUTRAL_LEAD_S = 0.3                     # neutral frames before an action
+NEUTRAL_TAIL_S = 0.5                     # neutral frames after an action
+LIGHT_ON_LEVEL = 10                      # 0..10 for the light-API actions
+
+# Action table: (key, label, buttons, mode class, how, duration_s)
+#   key     : what you type in the menu (any text without spaces/commas; not m, q, t).
+#             Edit freely - the menu, sequences and timing all use these keys.
+#   buttons : list of names from KEYS_BITMAP ([] for API actions)
+#   class   : "always" (allowed in every mode) | "freeze" | "stationary" | "move"
+#   how     : "press" | "long" | "taps:N" | "light:LEVEL"
+#   duration_s : how long the dog needs to FINISH the action after the press ends.
+#                In a sequence the next action starts after this time.
+#                Measure with "t KEY" in the menu.
+ACTIONS = [
+    # --- always available -------------------------------------------------------
+    ("0",         "DAMPING - soft emergency stop",  ["L2", "B"],        "always",     "press",  2.0),
+    ("1",         "Reset / Stand up from a fall",   ["L2", "X"],        "always", "press",  1.5),
+    # --- stationary: moves in place ---------------------------------------------
+    ("2",         "Sit Down",                       ["R1", "B"],        "stationary", "press",  1.0),
+    ("3",         "Stretch",                        ["R2", "A"],        "stationary", "press",  4.0),
+    ("4",         "Shake Hands",                    ["R2", "B"],        "stationary", "press",  4.0),
+    ("5",         "Greet",                          ["L1", "A"],        "stationary", "press",  7.0),
+    ("6",         "Love",                           ["R2", "Y"],        "stationary", "press",  5.5),
+    ("p",         "Locking Posture / prone",        ["L2", "A"],        "stationary", "press",  1.0),
+    # ("s",       "Standing Mode",                  ["Select"],         "stationary", "press",  1.5),  # disabled: no visible effect (2026-11-27)
+    # --- move: whole words on purpose, so they are not typed by accident ---------
+    ("pounce",    "Pounce",                         ["R1", "X"],        "move",       "press",  3.0),
+    ("jump",      "Jump Forward",                   ["R1", "A"],        "move",       "press",  3.0),
+    ("dance",     "Dance",                          ["L1", "B"],        "move",       "press", 10.0),
+    ("walk",      "Unlock / Walking Mode",          ["Start"],          "move",       "press",  1.0),
+    ("walk2",     "Keep Walking Mode (double tap)", ["Start"],          "move",       "taps:2", 1.0),
+    ("run",       "Running Mode",                   ["L2", "Start"],    "move",       "press",  1.0),
+    ("stairs1",   "Stair Climbing Mode 1",          ["Right", "Start"], "move",       "press",  1.0),
+    ("stairs2",   "Stair Climbing Mode 2",          ["Left", "Start"],  "move",       "press",  1.0),
+    ("endurance", "Endurance Mode",                 ["L1", "Select"],   "move",       "press",  1.0),
+    # --- freeze: no body motion --------------------------------------------------
+    ("l",         "Head light ON (API)",            [],                 "freeze",     f"light:{LIGHT_ON_LEVEL}", 0.3),
+    ("ll",        "Head light OFF (API)",           [],                 "freeze",     "light:0", 0.3),
+    ("lll",       "Searchlight switch",             ["L2", "Select"],   "freeze",     "press",  0.5),
+    ("+",         "Avoidance ON",                   ["X"],              "freeze",     "press",  0.5),
+    ("-",         "Avoidance OFF (long press)",     ["Y"],              "freeze",     "long",   0.5),
+    ("b",         "Buzzer switch (3 taps)",         ["F1"],             "freeze",     "taps:3", 1.0),
+]
+# Actions that leave the dog in a HELD posture: in a sequence, the named action
+# is inserted automatically before the next step so the dog stands up again.
+# Tested 2026-11-27: Standing Mode does NOT stand the dog up from sitting;
+# Stand up from a fall (L2+X) does. Locking Posture is assumed to behave the same.
+RETURN_ACTION  = {"Sit Down": "Reset / Stand up from a fall",
+                  "Locking Posture / prone": "Reset / Stand up from a fall"}
+
+MODE_TEXT = {
+    "freeze":     "NO body motion. Only the light, obstacle avoidance and buzzer can be "
+                  "sent. The dog will not move its legs or body.",
+    "stationary": "Moves IN PLACE only: stand up, sit, stretch, shake hands, greet, love, "
+                  "lie down. No walking, jumping or dancing. The body and legs WILL move.",
+    "move":       "ALL actions enabled, including Pounce, Jump Forward, Dance and walking/"
+                  "running modes. The dog can leave its spot. Use only in a large clear "
+                  "area. Each of these asks for an extra 'yes'.",
+}
+KEYS_BITMAP    = ["R1", "L1", "Start", "Select", "R2", "L2", "F1", "F2",
+                  "A", "B", "X", "Y", "Up", "Right", "Down", "Left"]  # bits 0..15
+LOG_DIR        = "logs"                  # relative = next to this script
+# =============================================================================
+
+import os
+import sys
+import csv
+import json
+import time
+import asyncio
+import logging
+from datetime import datetime
+
+try:
+    from unitree_webrtc_connect import (UnitreeWebRTCConnection,
+                                        WebRTCConnectionMethod, discover_ip_sn)
+except ImportError:
+    sys.exit("Missing library. Install it with:  pip install unitree_webrtc_connect")
+
+# ---- Derived values ---------------------------------------------------------
+logging.basicConfig(level=logging.FATAL)
+_MODES     = ["freeze", "stationary", "move"]          # increasing permission
+_CLASSES   = ["always"] + _MODES
+_RESERVED  = {"m", "q", "t"}
+_METHOD    = getattr(WebRTCConnectionMethod, CONN_METHOD)
+_DT        = 1.0 / SEND_HZ
+_TOPIC_WC  = "rt/wirelesscontroller"
+_TOPIC_VUI = "rt/api/vui/request"
+_TOPIC_ST  = "rt/lf/sportmodestate"
+_LOG_DIR   = LOG_DIR if os.path.isabs(LOG_DIR) else os.path.join(os.path.dirname(os.path.abspath(__file__)), LOG_DIR)
+_LOG_PATH  = os.path.join(_LOG_DIR, f"go2_command_{datetime.now():%Y%m%d_%H%M%S}.csv")
+_NEUTRAL   = {"lx": 0.0, "ly": 0.0, "rx": 0.0, "ry": 0.0, "keys": 0}
+_DIM, _RED, _RST = "\033[2m", "\033[1;31m", "\033[0m"
+_T0        = time.monotonic()
+_state     = {}
+
+
+def keys_mask(names):
+    bad = [n for n in names if n not in KEYS_BITMAP]
+    if bad:
+        sys.exit(f"Unknown button name(s) {bad} in ACTIONS. Use names from KEYS_BITMAP.")
+    return sum(1 << KEYS_BITMAP.index(n) for n in names)
+
+
+# Validate the table once at start-up and build lookups.
+_BY_KEY, _BY_LABEL = {}, {}
+for _row in ACTIONS:
+    _key, _lab, _btn, _cls, _how, _dur = _row
+    _k = _key.lower()
+    if not _k or any(c in _k for c in " ,") or _k in _RESERVED:
+        sys.exit(f"Action {_lab!r}: key {_key!r} is not allowed (no spaces/commas; not m, q, t)")
+    if _k in _BY_KEY:
+        sys.exit(f"Key {_key!r} is used twice ({_BY_KEY[_k][1]!r} and {_lab!r})")
+    if _cls not in _CLASSES:
+        sys.exit(f"Action {_lab!r}: unknown class {_cls!r}")
+    keys_mask(_btn)
+    _BY_KEY[_k], _BY_LABEL[_lab] = _row, _row
+for _k, _v in RETURN_ACTION.items():
+    if _k not in _BY_LABEL or _v not in _BY_LABEL:
+        sys.exit(f"RETURN_ACTION: {_k!r} -> {_v!r} must both be labels in ACTIONS")
+if DEFAULT_MODE not in _MODES:
+    sys.exit(f"DEFAULT_MODE must be one of {_MODES}")
+_ESTOP = next((r for r in ACTIONS if r[3] == "always"), None)
+
+
+def allowed(cls, mode):
+    return cls == "always" or _MODES.index(cls) <= _MODES.index(mode)
+
+
+# ---- Sending ----------------------------------------------------------------
+class Sender:
+    def __init__(self, conn, log):
+        self.ps, self.log = conn.datachannel.pub_sub, log
+
+    def _log(self, topic, data, note):
+        self.log.writerow([f"{time.monotonic() - _T0:.6f}",
+                           datetime.now().isoformat(timespec="milliseconds"),
+                           topic, json.dumps(data), note])
+
+    async def hold(self, keys, seconds, note):
+        frame = {**_NEUTRAL, "keys": keys}
+        for _ in range(max(1, round(seconds * SEND_HZ))):
+            self.ps.publish_without_callback(_TOPIC_WC, frame)
+            self._log(_TOPIC_WC, frame, note)
+            await asyncio.sleep(_DT)
+
+    async def neutral(self, seconds, note="neutral"):
+        await self.hold(0, seconds, note)
+
+    async def light(self, level, note):
+        req = {"api_id": 1005, "parameter": {"brightness": level}}
+        self._log(_TOPIC_VUI, req, note)
+        await asyncio.wait_for(self.ps.publish_request_new(_TOPIC_VUI, req), timeout=5)
+
+    async def run(self, label, buttons, how):
+        if how.startswith("light:"):
+            return await self.light(int(how.split(":")[1]), label)
+        mask = keys_mask(buttons)
+        await self.neutral(NEUTRAL_LEAD_S)
+        if how == "press":
+            await self.hold(mask, PRESS_S, label)
+        elif how == "long":
+            await self.hold(mask, LONG_PRESS_S, label)
+        elif how.startswith("taps:"):
+            for _ in range(int(how.split(":")[1])):
+                await self.hold(mask, TAP_S, label)
+                await self.neutral(TAP_GAP_S)
+        await self.neutral(NEUTRAL_TAIL_S)
+
+
+# ---- UI ---------------------------------------------------------------------
+async def ask(prompt):
+    # input() in a thread keeps the WebRTC connection alive while waiting
+    return (await asyncio.to_thread(input, prompt)).strip().lower()
+
+
+async def approve_mode(mode):
+    print(f"\n=== MODE: {mode.upper()} ===\n{MODE_TEXT[mode]}")
+    return await ask(f"Type 'yes' to approve mode '{mode}': ") == "yes"
+
+
+async def choose_mode(current):
+    print("\nModes:")
+    for i, m in enumerate(_MODES, 1):
+        print(f"  {i} = {m:<10} {MODE_TEXT[m]}")
+    a = await ask(f"Choose 1-3 (Enter = keep '{current}'): ")
+    new = _MODES[int(a) - 1] if a in ("1", "2", "3") else current
+    return new if await approve_mode(new) else current
+
+
+def show_menu(mode):
+    st = _state
+    status = (f"dog: mode={st.get('mode')} body_height={st.get('body_height')}"
+              if st else "dog: (no state yet)")
+    print(f"\n--- Current mode: {mode.upper()} | {status} ---")
+    for key, label, buttons, cls, how, dur in ACTIONS:
+        btn = "+".join(buttons) if buttons else "API"
+        line = f" {key:>9}  {label:<32} {btn:<14} {dur:>4.1f}s [{cls}]"
+        if cls == "always":
+            print(f"{_RED}{line}{_RST}")
+        else:
+            print(line if allowed(cls, mode) else f"{_DIM}{line}  (blocked){_RST}")
+    print("  type a key, or a sequence like '1 4 2 1 6'   t KEY = time an action   "
+          "m = change mode   q = quit")
+
+
+async def time_action(s, key, mode):
+    """'t KEY': send that action, you press Enter when the dog has finished.
+    Prints the measured duration_s to copy into ACTIONS."""
+    row = _BY_KEY.get(key)
+    if not row:
+        print("Usage: t KEY   (e.g. 't 4' times Shake Hands)")
+        return
+    _, label, buttons, cls, how, dur = row
+    if not allowed(cls, mode):
+        print(f"BLOCKED: '{label}' needs mode '{cls}'.")
+        return
+    if cls == "move" and CONFIRM_MOVE and \
+            await ask(f"'{label}' can make the dog leave its spot. Area clear? 'yes': ") != "yes":
+        return
+    print(f"Timing '{label}' (current duration_s = {dur}). Press Enter when the dog has FINISHED.")
+    await s.run(label, buttons, how)
+    t_end_press = time.monotonic()
+    await ask("")
+    measured = time.monotonic() - t_end_press
+    print(f"  measured: {measured:.1f}s after the press ended -> set duration_s for "
+          f"'{label}' to about {measured:.1f}")
+    s._log("-", {"timed": label, "duration_s": round(measured, 2)}, "timing")
+
+
+def on_state(msg):
+    d = msg.get("data", {}) if isinstance(msg, dict) else {}
+    _state.update(mode=d.get("mode"), body_height=d.get("body_height"))
+
+
+def resolve_ip():
+    if CONN_METHOD != "LocalSTA" or ROBOT_IP:
+        return ROBOT_IP
+    found = discover_ip_sn(timeout=DISCOVERY_S, device_type="Go2", sn=SERIAL_NUMBER) or {}
+    if SERIAL_NUMBER:
+        if SERIAL_NUMBER in found:
+            return found[SERIAL_NUMBER]
+        sys.exit("That serial number was not found on the network. Set ROBOT_IP instead.")
+    if len(found) == 1:
+        return next(iter(found.values()))
+    if not found:
+        sys.exit("No Go2 found on the network. Set ROBOT_IP (see your router's device list).")
+    sys.exit(f"Several robots found: {found}. Set SERIAL_NUMBER or ROBOT_IP.")
+
+
+def build_steps(tokens):
+    """Keys -> list of ACTIONS rows, with stand-up steps inserted after held postures."""
+    rows = [_BY_KEY[t] for t in tokens]
+    out = []
+    for k, row in enumerate(rows):
+        out.append(row)
+        ret = RETURN_ACTION.get(row[1])
+        nxt = rows[k + 1] if k + 1 < len(rows) else None
+        if ret and nxt is not None and nxt[1] != ret and nxt[3] != "always":
+            out.append(_BY_LABEL[ret])
+    return out
+
+
+async def main():
+    os.makedirs(_LOG_DIR, exist_ok=True)
+    mode = DEFAULT_MODE
+    if not await approve_mode(mode):
+        sys.exit("Mode not approved. Nothing was sent.")
+    ip = resolve_ip()
+    print(f"Connecting via {CONN_METHOD} to {ip}...")
+    conn = UnitreeWebRTCConnection(_METHOD, ip=ip)
+    await conn.connect()
+    conn.datachannel.pub_sub.subscribe(_TOPIC_ST, on_state)
+    with open(_LOG_PATH, "w", newline="") as fh:
+        log = csv.writer(fh)
+        log.writerow(["t_s", "wall_time", "topic", "data_json", "note"])
+        log.writerow([f"{time.monotonic() - _T0:.6f}", datetime.now().isoformat(),
+                      "-", "-", f"mode approved: {mode}"])
+        s = Sender(conn, log)
+        try:
+            while True:
+                show_menu(mode)
+                a = await ask("Key(s): ")
+                if a == "q":
+                    break
+                if a == "m":
+                    new = await choose_mode(mode)
+                    if new != mode:
+                        log.writerow([f"{time.monotonic() - _T0:.6f}",
+                                      datetime.now().isoformat(), "-", "-",
+                                      f"mode approved: {new}"])
+                    mode = new
+                    continue
+                if a == "t" or a.startswith("t "):
+                    await time_action(s, a[1:].strip(), mode)
+                    continue
+                # One key or a sequence of keys, e.g. "1 4 2 1 6" (spaces or commas)
+                tokens = a.replace(",", " ").split()
+                if not tokens:
+                    continue
+                unknown = [t for t in tokens if t not in _BY_KEY]
+                if unknown:
+                    print(f"Unknown key(s): {unknown}. Nothing sent.")
+                    continue
+                if len(tokens) > MAX_SEQUENCE:
+                    print(f"Sequence too long ({len(tokens)}); max is {MAX_SEQUENCE}.")
+                    continue
+                steps = build_steps(tokens)
+                blocked = [f"{r[0]} {r[1]} [{r[3]}]" for r in steps if not allowed(r[3], mode)]
+                if blocked:
+                    print(f"BLOCKED in mode '{mode}': {', '.join(blocked)}. "
+                          f"Nothing sent. Use 'm' to change mode.")
+                    continue
+                movers = [r[1] for r in steps if r[3] == "move"]
+                if len(steps) > 1:
+                    print("Sequence: " + "  ->  ".join(f"{r[0]} {r[1]}" for r in steps))
+                if movers and CONFIRM_MOVE and await ask(
+                        f"{', '.join(movers)} can make the dog leave its spot. "
+                        f"Area clear? Type 'yes': ") != "yes":
+                    print("Not sent.")
+                    continue
+                if len(steps) > 1 and CONFIRM_SEQUENCE and \
+                        await ask("Type 'yes' to run this sequence: ") != "yes":
+                    print("Not sent.")
+                    continue
+                for i, (key, label, buttons, cls, how, dur) in enumerate(steps):
+                    if cls == "always":
+                        print(f"{_RED}Sending {label}{_RST}")
+                    else:
+                        print(f"Sending: {label}" + (f"  ({i + 1}/{len(steps)})"
+                                                     if len(steps) > 1 else ""))
+                    await s.run(label, buttons, how)
+                    if i < len(steps) - 1:
+                        wait = max(0.0, dur + SEQUENCE_EXTRA_S)
+                        print(f"  waiting {wait:.1f}s for '{label}' to finish (Ctrl+C aborts)...")
+                        await s.neutral(wait, "sequence gap")
+        except (KeyboardInterrupt, asyncio.CancelledError):
+            print("\nInterrupted.")
+        finally:
+            print("Sending neutral frames and disconnecting...")
+            try:
+                await s.neutral(NEUTRAL_TAIL_S, "neutral (exit)")
+            except Exception:
+                pass
+            await conn.disconnect()
+    print(f"Log: {_LOG_PATH}")
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\nStopped.")

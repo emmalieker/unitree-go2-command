@@ -1,0 +1,11 @@
+logs/
+__pycache__/
+*.pyc
+.venv/
+venv/
+.DS_Store
+*.bak
+
+# original video (the README uses the GIF)
+*.MOV
+*.mov

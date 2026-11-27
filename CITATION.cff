@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "unitree-go2-command: keyboard command menu for the Unitree Go2 robot dog over Wi-Fi"
+type: software
+authors:
+  - family-names: "Lieker"
+    given-names: "Emma L. D."
+version: 1.0.0
+date-released: 2026-11-27
+license: MIT
+keywords:
+  - unitree
+  - go2
+  - robot dog
+  - quadruped
+  - robotics
+  - webrtc
+repository-code: "https://github.com/emmalieker/unitree-go2-command"
