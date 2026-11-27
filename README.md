@@ -6,6 +6,8 @@ Control a **Unitree Go2 robot dog** (quadruped) from your laptop keyboard over W
 
 ![How it works: key 2 is checked against the safety mode, sent over Wi-Fi as a virtual R1+B press, and the Go2 sits down](docs/how_it_works.png)
 
+![Sequence 2 4 6: Sit Down, automatic stand-up, Shake Hands, Love](docs/sequence.png)
+
 Actions are sent as *virtual remote-control button presses* (the `rt/wirelesscontroller` WebRTC topic). This is the same message the Unitree app sends when a remote is used, so it needs no jailbreak and no SDK/EDU access. Connection is handled by [unitree_webrtc_connect](https://github.com/legion1581/unitree_webrtc_connect). The controller message format comes from [legion1581/unitree_ui – remote-control.md](https://github.com/legion1581/unitree_ui/blob/main/docs/remote-control.md).
 
 > **Tested on:** Go2 Air, firmware < 1.1.12, macOS, over the local Wi-Fi network (STA mode). Other models and firmware versions are untested. Firmware ≥ 1.1.15 needs a per-device AES key (see the library README).
@@ -53,8 +55,6 @@ Move-class actions use whole words on purpose, so they are not triggered by a ty
 - Each mode has to be approved by typing `yes`. `m` changes the mode and `q` quits.
 
 ## Using the menu
-
-![Sequence 2 4 6: Sit Down, automatic stand-up, Shake Hands, Love](docs/sequence.png)
 
 - **One action:** type its key, e.g. `4`.
 - **Sequences:** type several keys separated by spaces or commas, e.g. `1 4 2 6`. The whole sequence is checked first: if any key is unknown or blocked in the current mode, nothing is sent. You confirm the sequence with `yes`, and after each action the script waits that action's `duration_s` before starting the next. Ctrl+C aborts.
