@@ -4,9 +4,7 @@ Control a **Unitree Go2 robot dog** (quadruped) from your laptop keyboard over W
 
 ![Demo: actions sent from the laptop menu to the Go2](Go2Robotdog_Demo.gif)
 
-![How it works: key 2 is checked against the safety mode, sent over Wi-Fi as a virtual R1+B press, and the Go2 sits down](docs/how_it_works.png)
-
-![Sequence 2 4 6: Sit Down, automatic stand-up, Shake Hands, Love](docs/sequence.png)
+![How it works: a single key (2) is checked against the safety mode and sent over Wi-Fi as a virtual R1+B press, so the Go2 sits down; a sequence (2 4 6 l ll) runs Sit Down, an automatic stand-up, Shake Hands, Love, light on and light off](docs/how_it_works.png)
 
 Actions are sent as *virtual remote-control button presses* (the `rt/wirelesscontroller` WebRTC topic). This is the same message the Unitree app sends when a remote is used, so it needs no jailbreak and no SDK/EDU access. Connection is handled by [unitree_webrtc_connect](https://github.com/legion1581/unitree_webrtc_connect). The controller message format comes from [legion1581/unitree_ui – remote-control.md](https://github.com/legion1581/unitree_ui/blob/main/docs/remote-control.md).
 
