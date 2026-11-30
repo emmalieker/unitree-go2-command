@@ -66,14 +66,14 @@ Move-class actions use whole words on purpose, so they are not triggered by a ty
 ```bash
 brew install portaudio        # macOS only; needed by a dependency of the library
 pip install -r requirements.txt
-python3 go2_command.py
+python3 go2_keyboard.py
 ```
 
 Put the robot and the laptop on the same Wi-Fi network and **close the Unitree app**, because the robot accepts only one WebRTC client at a time. The script finds the robot automatically. If that fails, set `ROBOT_IP` or `SERIAL_NUMBER` in the master values at the top of the script.
 
 ## Configuration
 
-Everything is set in the **MASTER VALUES** block at the top of `go2_command.py`: connection, default mode, press and tap durations, sequence options, and the action table `(key, label, buttons, mode class, how, duration_s)`. Durations for the stationary actions were measured on one Go2 Air; the move-class durations are estimates.
+Everything is set in the **MASTER VALUES** block at the top of `go2_keyboard.py`: connection, default mode, press and tap durations, sequence options, and the action table `(key, label, buttons, mode class, how, duration_s)`. Durations for the stationary actions were measured on one Go2 Air; the move-class durations are estimates.
 
 ## Author
 

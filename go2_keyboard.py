@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-go2_command.py - keyboard command menu for the Unitree Go2 robot dog over Wi-Fi,
+go2_keyboard.py - keyboard command menu for the Unitree Go2 robot dog over Wi-Fi,
 with a safety MODE that limits which actions can be sent.
 
 Modes
@@ -26,7 +26,7 @@ Safety: clear area, nobody near the dog, physical remote in hand
 (L2+B = soft stop on the remote too). Unitree app closed.
 
 Requires: pip install -r requirements.txt   (macOS: brew install portaudio first)
-Run:      python3 go2_command.py
+Run:      python3 go2_keyboard.py
 
 Author: Emma L. D. Lieker, 2026-11-27, Version 1.0.0
 """
@@ -139,7 +139,7 @@ _TOPIC_WC  = "rt/wirelesscontroller"
 _TOPIC_VUI = "rt/api/vui/request"
 _TOPIC_ST  = "rt/lf/sportmodestate"
 _LOG_DIR   = LOG_DIR if os.path.isabs(LOG_DIR) else os.path.join(os.path.dirname(os.path.abspath(__file__)), LOG_DIR)
-_LOG_PATH  = os.path.join(_LOG_DIR, f"go2_command_{datetime.now():%Y%m%d_%H%M%S}.csv")
+_LOG_PATH  = os.path.join(_LOG_DIR, f"go2_keyboard_{datetime.now():%Y%m%d_%H%M%S}.csv")
 _NEUTRAL   = {"lx": 0.0, "ly": 0.0, "rx": 0.0, "ry": 0.0, "keys": 0}
 _DIM, _RED, _RST = "\033[2m", "\033[1;31m", "\033[0m"
 _T0        = time.monotonic()
