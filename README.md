@@ -1,4 +1,4 @@
-# Unitree Go2 Command – keyboard control for the Go2 robot dog
+# Unitree Go2 Control (Keyboard) – keyboard control for the Go2 robot dog
 
 Control a **Unitree Go2 robot dog** (quadruped) from your laptop keyboard over Wi-Fi, with a safety mode that limits which actions can be sent. Every action has an editable key (e.g. `4` = Shake Hands, `l` = head light on).
 
