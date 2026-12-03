@@ -1,4 +1,4 @@
-# Unitree Go2 Control (Keyboard) – keyboard control for the Go2 robot dog
+# Unitree Go2 Air Control (Keyboard) – keyboard control for the Go2 Air robot dog
 
 Control a **Unitree Go2 robot dog** (quadruped) from your laptop keyboard over Wi-Fi, with a safety mode that limits which actions can be sent. Every action has an editable key (e.g. `4` = Shake Hands, `l` = head light on).
 
@@ -37,6 +37,16 @@ Actions are sent as *virtual remote-control button presses* (the `rt/wirelesscon
 Move-class actions use whole words on purpose, so they are not triggered by a typo. *Standing Mode* (Select) is commented out because it had no visible effect in testing.
 
 **Changing keys:** the key is the first field of each row in `ACTIONS` (master values block). Any text without spaces or commas works, except the menu commands `m`, `q` and `t`. The script checks at start-up that keys are unique.
+
+### What the actions look like
+
+Rendered in a MuJoCo digital twin of the Go2 from joint motions recorded on a real Go2 Air.
+
+<table>
+<tr><td align="center"><img src="docs/actions/damping.gif" height="120" alt="Damping (soft e-stop)"><br><code>0</code> Damping (soft e-stop)</td><td align="center"><img src="docs/actions/stand_up.gif" height="120" alt="Stand up / reset"><br><code>1</code> Stand up / reset</td><td align="center"><img src="docs/actions/sit_down.gif" height="120" alt="Sit Down"><br><code>2</code> Sit Down</td><td align="center"><img src="docs/actions/stretch.gif" height="120" alt="Stretch"><br><code>3</code> Stretch</td></tr>
+<tr><td align="center"><img src="docs/actions/shake_hands.gif" height="120" alt="Shake Hands"><br><code>4</code> Shake Hands</td><td align="center"><img src="docs/actions/greet.gif" height="120" alt="Greet"><br><code>5</code> Greet</td><td align="center"><img src="docs/actions/love.gif" height="120" alt="Love"><br><code>6</code> Love</td><td align="center"><img src="docs/actions/lock_posture.gif" height="120" alt="Locking posture"><br><code>p</code> Locking posture</td></tr>
+<tr><td align="center"><img src="docs/actions/pounce.gif" height="120" alt="Pounce"><br><code>pounce</code> Pounce</td><td align="center"><img src="docs/actions/jump_forward.gif" height="120" alt="Jump Forward"><br><code>jump</code> Jump Forward</td><td align="center"><img src="docs/actions/dance.gif" height="120" alt="Dance"><br><code>dance</code> Dance</td></tr>
+</table>
 
 ## Safety modes
 
