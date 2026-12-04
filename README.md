@@ -40,7 +40,7 @@ Move-class actions use whole words on purpose, so they are not triggered by a ty
 
 ### What the actions look like
 
-Rendered in a MuJoCo digital twin of the Go2 from joint motions recorded on a real Go2 Air.
+Rendered in a MuJoCo digital twin of the Go2 from joint motions recorded on a real Go2 Air. Actions marked "not mapped" can be added to this script's mapping (same remote button combos).
 
 <table>
 <tr><td align="center"><img src="docs/actions/damping.gif" height="120" alt="Damping (soft e-stop)"><br><code>0</code> Damping (soft e-stop)</td><td align="center"><img src="docs/actions/stand_up.gif" height="120" alt="Stand up / reset"><br><code>1</code> Stand up / reset</td><td align="center"><img src="docs/actions/sit_down.gif" height="120" alt="Sit Down"><br><code>2</code> Sit Down</td><td align="center"><img src="docs/actions/stretch.gif" height="120" alt="Stretch"><br><code>3</code> Stretch</td></tr>
@@ -83,11 +83,11 @@ Put the robot and the laptop on the same Wi-Fi network and **close the Unitree a
 
 ## Configuration
 
-Everything is set in the **MASTER VALUES** block at the top of `go2_keyboard.py`: connection, default mode, press and tap durations, sequence options, and the action table `(key, label, buttons, mode class, how, duration_s)`. Durations for the stationary actions were measured on one Go2 Air; the move-class durations are estimates.
+Everything is set in the **MASTER VALUES** block at the top of `go2_keyboard.py`: connection, default mode, press and tap durations, sequence options, and the action table `(key, label, buttons, mode class, how, duration_s)`. `duration_s` is set from `MEASURED_FINISH_S`: the time from the button press until the dog stopped moving, measured on a Go2 Air (2 recordings per action, 20 Hz body state). Dance is provisional (15 s; the 12 s recording ended mid-dance). Unlisted actions keep the estimate in the table.
 
 ## Author
 
-Emma L. D. Lieker, 2026-11-27, version 1.0.0
+Emma L. D. Lieker, 2026-12-03, version 1.1.0
 
 ## License and citation
 

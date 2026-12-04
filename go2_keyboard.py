@@ -28,7 +28,7 @@ Safety: clear area, nobody near the dog, physical remote in hand
 Requires: pip install -r requirements.txt   (macOS: brew install portaudio first)
 Run:      python3 go2_keyboard.py
 
-Author: Emma L. D. Lieker, 2026-11-27, Version 1.0.0
+Author: Emma L. D. Lieker, 2026-12-03, Version 1.1.0
 """
 
 # =============================================================================
@@ -41,6 +41,24 @@ DISCOVERY_S    = 3
 DEFAULT_MODE   = "stationary"            # "freeze" | "stationary" | "move"
 CONFIRM_MOVE   = True                    # extra 'yes' before each move-class action
 SEQUENCE_EXTRA_S = 0.0                   # added to every duration_s in a sequence (+ = safer, - = snappier)
+# MEASURED_FINISH_S: seconds from the START of the press until the dog has finished
+# (last body motion), max of 2 recordings per action on the Go2 Air, 2026-12-03
+# (unitree-go2air-digital-twin/data/actions, 20 Hz sportmodestate). They replace
+# duration_s in ACTIONS: duration_s = finish - (PRESS_S + NEUTRAL_TAIL_S), i.e. counted
+# from the end of sending. Actions not listed keep the duration_s in ACTIONS (fallback).
+MEASURED_FINISH_S = {
+    "Sit Down":                     1.2,
+    "Reset / Stand up from a fall": 1.2,
+    "DAMPING - soft emergency stop": 1.5,
+    "Locking Posture / prone":      0.3,   # barely moves on the Air
+    "Stretch":                      3.8,
+    "Shake Hands":                  4.5,
+    "Love":                         5.9,
+    "Greet":                        6.7,
+    "Pounce":                       3.9,
+    "Jump Forward":                 4.9,
+    "Dance":                       15.0,   # PROVISIONAL: still moving when the 12 s recording ended
+}
 CONFIRM_SEQUENCE = True                  # 'yes' before running a sequence of 2+ actions
 MAX_SEQUENCE   = 20                      # longest allowed sequence
 
@@ -152,6 +170,13 @@ def keys_mask(names):
         sys.exit(f"Unknown button name(s) {bad} in ACTIONS. Use names from KEYS_BITMAP.")
     return sum(1 << KEYS_BITMAP.index(n) for n in names)
 
+
+# Measured finish times -> duration_s (counted from the end of sending).
+_UNKNOWN = set(MEASURED_FINISH_S) - {r[1] for r in ACTIONS}
+if _UNKNOWN:
+    sys.exit(f"MEASURED_FINISH_S: labels not in ACTIONS: {sorted(_UNKNOWN)}")
+ACTIONS = [r[:-1] + (round(max(0.0, MEASURED_FINISH_S[r[1]] - PRESS_S - NEUTRAL_TAIL_S), 2),)
+           if r[1] in MEASURED_FINISH_S else r for r in ACTIONS]
 
 # Validate the table once at start-up and build lookups.
 _BY_KEY, _BY_LABEL = {}, {}
